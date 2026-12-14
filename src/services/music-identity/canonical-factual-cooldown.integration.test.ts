@@ -4,6 +4,9 @@ import test, { type TestContext } from "node:test";
 import { prisma } from "@/lib/prisma";
 import { spotifyRecentlyPlayedPlannerCapability } from "@/services/data-policy";
 import { prepareKeepFilledTarget } from "@/services/keep-filled-maintenance";
+import { LastFmProRequiredError } from "@/services/lastfm/errors";
+import { prepareMusic06PlannerRuntime } from "@/services/music-preference/lastfm-planner-runtime";
+import { prepareMusic07EligibilityRuntime } from "@/jobs/music-exposure-runtime";
 import type { Candidate, PlanRunResult } from "@/services/playlist-planner";
 import {
   prepareLastFmFactualCooldown, filterMusicCandidatesForLastFmFactualCooldown,
@@ -103,6 +106,81 @@ databaseTest("planner filter and actual pre-write refresh veto the remaster but 
   assert.deepEqual(filterMusicCandidatesForLastFmFactualCooldown([remaster, fresh], state.lastFmFactualCooldown).candidates, [fresh]);
   await assert.rejects(runWithMusicRepeatState(state, () => revalidateMusicRepeatBeforeRealWrite(f.plan(remaster))), LastFmFactualCooldownPreWriteBlockedError);
   await runWithMusicRepeatState(await f.runtime(), () => revalidateMusicRepeatBeforeRealWrite(f.plan(fresh)));
+});
+
+databaseTest("#574 Last.fm Pro failure blocks factual pre-write and recovery rechecks the provider", async t => {
+  const f = await fixture(t);
+  await prisma.account.create({ data: { userId: f.userId, type: "oauth", provider: "spotify", providerAccountId: f.userId,
+    access_token: "synthetic-token", expires_at: Math.floor(Date.now() / 1000) + 3600 } });
+  const providerFetch = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = (async (input, init) => {
+    if (new URL(String(input)).hostname === "ws.audioscrobbler.com") {
+      requests++;
+      return new Response(JSON.stringify({ error: 33, message: "private provider text" }), { status: 200 });
+    }
+    return providerFetch(input, init);
+  }) as typeof fetch;
+  try {
+    const state = await f.runtime();
+    assert.equal(state.lastFmFactualCooldown?.failure, "LASTFM_PRO_REQUIRED");
+    assert.equal(state.lastFmFactualCooldown?.providerComplete, false);
+    await assert.rejects(
+      runWithMusicRepeatState(state, () => revalidateMusicRepeatBeforeRealWrite(f.plan(fresh))),
+      LastFmFactualCooldownPreWriteUnavailableError,
+    );
+    assert.equal(requests, 1);
+    await assert.rejects(
+      prepareKeepFilledTarget(f.userId, f.target, new Date(), [], false),
+      LastFmProRequiredError,
+    );
+    assert.equal(requests, 2);
+  } finally {
+    globalThis.fetch = providerFetch;
+  }
+  const recovered = await f.runtime();
+  assert.equal(recovered.lastFmFactualCooldown?.status, "READY_ACTIVE");
+  assert.equal(recovered.lastFmFactualCooldown?.providerComplete, true);
+  await runWithMusicRepeatState(recovered, () => revalidateMusicRepeatBeforeRealWrite(f.plan(fresh)));
+});
+
+databaseTest("#574 MUSIC-06 and MUSIC-07 abstain on a Last.fm Pro failure", async t => {
+  const f = await fixture(t);
+  const startedAt = new Date(Date.now() - 2 * 60 * 60 * 1000);
+  await prisma.generationRun.create({ data: {
+    userId: f.userId, trigger: "MANUAL", simulation: false, status: "SUCCESS", startedAt, finishedAt: startedAt,
+    summary: { targets: [{ targetPlaylistId: f.target.id, applied: true }] },
+    items: { create: { targetPlaylistId: f.target.id, position: 0, contentType: "MUSIC",
+      spotifyUri: fresh.uri, spotifyTrackId: fresh.spotifyTrackId, title: fresh.title, subtitle: fresh.primaryArtistName } },
+  } });
+  const providerFetch = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = (async (input, init) => {
+    if (new URL(String(input)).hostname === "ws.audioscrobbler.com") {
+      requests++;
+      return new Response(JSON.stringify({ error: 33, message: "private provider text" }), { status: 200 });
+    }
+    return providerFetch(input, init);
+  }) as typeof fetch;
+  try {
+    const music06 = await prepareMusic06PlannerRuntime({
+      userId: f.userId, userEmail: "test@example.com", asOf: new Date(),
+      masterEnabled: "true", allowlistedEmails: "test@example.com", username: "test",
+    });
+    assert.equal(music06.status, "PROVIDER_UNAVAILABLE");
+    assert.equal(music06.failure, "LASTFM_PRO_REQUIRED");
+    assert.equal(music06.projection, null);
+    const music07 = await prepareMusic07EligibilityRuntime({
+      userId: f.userId, userEmail: null, asOf: new Date(),
+      targetPlaylistIds: [f.target.id], modeOverride: "SHADOW",
+    });
+    assert.equal(music07.status, "ABSTAIN_PREPARATION_FAILED");
+    assert.equal(music07.diagnostics.error, "LASTFM_PRO_REQUIRED");
+    assert.equal(music07.productiveInfluenceAllowed, false);
+    assert.equal(requests, 2);
+  } finally {
+    globalThis.fetch = providerFetch;
+  }
 });
 
 databaseTest("revoking a persisted association or rollout aborts an already prepared real write", async t => {

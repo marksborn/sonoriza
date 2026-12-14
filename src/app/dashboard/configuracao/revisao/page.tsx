@@ -2,6 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { ReviewSimulationButton } from "@/components/ReviewSimulationButton";
+import { FactualCooldownStatus } from "@/components/FactualCooldownStatus";
+import { hasLastFmProRequired } from "@/services/factual-cooldown-status";
 import { UiIcon } from "@/components/UiIcon";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -859,6 +861,11 @@ export default async function ConfigurationReviewPage({ searchParams }: PageProp
             <p className="mt-2 text-sm font-semibold">
               Nada foi aplicado ao Spotify.
             </p>
+            {hasLastFmProRequired(simulation.summary) ? (
+              <div className="mt-4">
+                <FactualCooldownStatus summary={simulation.summary} runStatus={simulation.status} simulation />
+              </div>
+            ) : null}
 
             {inconclusiveSimulation ? (
               <div className="mt-4 space-y-4 rounded-2xl border border-warning/25 bg-canvas-dark/20 p-4 sm:p-5">

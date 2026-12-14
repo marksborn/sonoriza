@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/prisma";
+import { hasLastFmProRequired } from "@/services/factual-cooldown-status";
+import { LASTFM_PRO_REQUIRED } from "@/services/lastfm/errors";
 
 import {
   formatDurationCompact,
@@ -35,6 +37,11 @@ export type NotificationDeliveryResult = {
 };
 
 const defaultStore = new PrismaNotificationDeliveryStore();
+const LASTFM_PRO_ALERT_WINDOW_MS = 6 * 60 * 60 * 1000;
+
+export function lastFmProAlertEventKey(finishedAt: Date): string {
+  return `lastfm-pro-required:${Math.floor(finishedAt.getTime() / LASTFM_PRO_ALERT_WINDOW_MS)}`;
+}
 
 export async function deliverOperationalNotification(
   event: OperationalNotificationEvent,
@@ -171,7 +178,10 @@ export async function dispatchTargetScheduleRunNotificationSafely(
   try {
     const run = await prisma.targetScheduleRun.findUnique({
       where: { id: scheduleRunId },
-      include: { target: { select: { id: true, name: true } } },
+      include: {
+        target: { select: { id: true, name: true } },
+        generationRun: { select: { summary: true } },
+      },
     });
     if (!run || run.status === "RUNNING" || !run.finishedAt) return;
 
@@ -201,6 +211,10 @@ export async function dispatchTargetScheduleRunNotificationSafely(
         : run.status === "NOOP"
           ? "NOOP"
           : "GENERATION";
+    const lastFmProRequired =
+      (run.status === "BLOCKED" || run.status === "FAILED") &&
+      (hasLastFmProRequired(run.generationRun?.summary) ||
+        (run.status === "BLOCKED" && run.reason === LASTFM_PRO_REQUIRED));
     const payload = scheduleRunPayload({
       name: run.target.name,
       targetPlaylistId: run.target.id,
@@ -216,13 +230,16 @@ export async function dispatchTargetScheduleRunNotificationSafely(
       addedMusicDurationMs: numberFromRecord(details, "addedMusicDurationMs"),
       addedPodcastDurationMs: numberFromRecord(details, "addedPodcastDurationMs"),
       reason: run.reason,
+      lastFmProRequired,
       startedAt: run.startedAt,
       finishedAt: run.finishedAt,
     });
 
     await deliverOperationalNotification({
       userId: run.userId,
-      eventKey: `target-schedule:${run.id}:${run.attempt}`,
+      eventKey: lastFmProRequired
+        ? lastFmProAlertEventKey(run.finishedAt)
+        : `target-schedule:${run.id}:${run.attempt}`,
       category,
       payload,
     });
@@ -259,7 +276,10 @@ export async function dispatchGenerationRunNotificationSafely(
           ? "concluída com alertas"
           : "concluída";
     const elapsed = formatElapsedCompact(run.startedAt, run.finishedAt);
-    const reason = sanitizeNotificationReason(run.error);
+    const lastFmProRequired = run.status === "FAILED" && hasLastFmProRequired(run.summary);
+    const reason = lastFmProRequired
+      ? "Acesso Last.fm Pro necessário. Verifique a assinatura da conta proprietária da chave."
+      : sanitizeNotificationReason(run.error);
     const body =
       run.status === "FAILED"
         ? reason ?? "A geração terminou com erro. Abra o Sonoriza para revisar."
@@ -273,7 +293,9 @@ export async function dispatchGenerationRunNotificationSafely(
 
     await deliverOperationalNotification({
       userId: run.userId,
-      eventKey: `generation:${run.id}`,
+      eventKey: lastFmProRequired
+        ? lastFmProAlertEventKey(run.finishedAt)
+        : `generation:${run.id}`,
       category,
       payload: {
         title: `Geração ${statusLabel}`,
@@ -351,11 +373,14 @@ export function scheduleRunPayload(input: {
   addedMusicDurationMs: number | null;
   addedPodcastDurationMs: number | null;
   reason: string | null;
+  lastFmProRequired?: boolean;
   startedAt: Date;
   finishedAt: Date;
 }): OperationalPushPayload {
   const elapsed = formatElapsedCompact(input.startedAt, input.finishedAt);
-  const reason = sanitizeNotificationReason(input.reason);
+  const reason = input.lastFmProRequired && (input.status === "BLOCKED" || input.status === "FAILED")
+    ? "Acesso Last.fm Pro necessário. Verifique a assinatura da conta proprietária da chave."
+    : sanitizeNotificationReason(input.reason);
 
   if (input.status === "BLOCKED" || input.status === "FAILED") {
     const retrying = input.status === "FAILED" && input.attempt < 3;

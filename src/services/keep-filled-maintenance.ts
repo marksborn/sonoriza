@@ -5,6 +5,7 @@ import {
 } from "@/services/playlist-planner/podcast-snippet";
 
 import { resolveTargetDuration } from "@/jobs/generate-playlists-incremental";
+import { LASTFM_PRO_REQUIRED, LastFmProRequiredError } from "@/services/lastfm/errors";
 import { prisma } from "@/lib/prisma";
 import {
   buildKeepFilledPreservation,
@@ -285,6 +286,7 @@ export async function prepareKeepFilledTarget(
     : null;
 
   if (factual && mustBlockRealWriteForLastFmFactualCooldown(factual, simulate)) {
+    if (factual.failure === LASTFM_PRO_REQUIRED) throw new LastFmProRequiredError();
     throw new Error(
       "KEEP_FILLED: cooldown factual Last.fm indisponível ou incompleto; " +
         "nenhuma alteração foi realizada no Spotify.",

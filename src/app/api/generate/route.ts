@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 
 import { generatePlaylists } from "@/jobs/generate-playlists";
 import {
+  manualKeepFilledPreparationError,
   prepareManualKeepFilledTarget,
   recordManualKeepFilledNoop,
   type ManualKeepFilledPreflight,
@@ -220,10 +221,7 @@ export async function POST(request: Request) {
     } catch (error) {
       console.error("#460 KEEP_FILLED manual preflight failed", error);
       return NextResponse.json(
-        {
-          error: "Não foi possível confirmar o estado atual e preservar a playlist. Nada foi alterado no Spotify.",
-          code: "KEEP_FILLED_PREPARATION_FAILED",
-        },
+        manualKeepFilledPreparationError(error),
         { status: 409 },
       );
     }
