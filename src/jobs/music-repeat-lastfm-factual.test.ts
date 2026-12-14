@@ -187,6 +187,16 @@ test("Gate #512 bloqueia geração real quando ACTIVE degrada para SHADOW", () =
   assert.equal(mustBlockRealWriteForLastFmFactualCooldown(unavailable, false), true);
 });
 
+test("#574 erro Pro necessário mantém o bloqueio factual antes de escrita real", () => {
+  const unavailable = state("ACTIVE", []);
+  unavailable.effectiveMode = "SHADOW";
+  unavailable.status = "PROVIDER_UNAVAILABLE";
+  unavailable.providerComplete = false;
+  unavailable.failure = "LASTFM_PRO_REQUIRED";
+  assert.equal(mustBlockRealWriteForLastFmFactualCooldown(unavailable, false), true);
+  assert.equal(mustBlockRealWriteForLastFmFactualCooldown(unavailable, true), false);
+});
+
 test("Gate #512 permite somente regra ACTIVE com cobertura completa ou sem opt-in", () => {
   const active = state("ACTIVE", []);
   assert.equal(mustBlockRealWriteForLastFmFactualCooldown(active, false), false);

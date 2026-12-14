@@ -6,6 +6,8 @@ import {
   readManualKeepFilledNoop,
   resolveManualKeepFilledCalendarIds,
 } from "./manual-keep-filled-calendar-scope";
+import { manualKeepFilledPreparationError } from "./manual-keep-filled-generation";
+import { LastFmProRequiredError } from "./lastfm/errors";
 
 const base = {
   durationMode: "CALENDAR" as const,
@@ -71,7 +73,18 @@ test("#460 manual endpoint prepares ONLY explicitly selected KEEP_FILLED target"
   assert.match(api, /prepareManualKeepFilledTarget\(/);
   assert.match(api, /recordManualKeepFilledNoop\(/);
   assert.match(api, /manualKeepFilledPreflight\?\.kind === "READY"[\s\S]*?date: preparationDate/);
-  assert.match(api, /KEEP_FILLED_PREPARATION_FAILED/);
+  assert.match(api, /manualKeepFilledPreparationError\(error\)/);
+});
+
+test("#574 manual preflight gives a safe Last.fm recovery action without exposing other errors", () => {
+  const pro = manualKeepFilledPreparationError(new LastFmProRequiredError());
+  assert.equal(pro.code, "LASTFM_PRO_REQUIRED");
+  assert.match(pro.error, /Last\.fm Pro/);
+  assert.match(pro.error, /Nada foi alterado no Spotify/);
+
+  const other = manualKeepFilledPreparationError(new Error("SECRET"));
+  assert.equal(other.code, "KEEP_FILLED_PREPARATION_FAILED");
+  assert.doesNotMatch(other.error, /SECRET|Last\.fm Pro/);
 });
 
 test("#460 sim and real manual generation both pass server-only snapshots and sharing fences", () => {

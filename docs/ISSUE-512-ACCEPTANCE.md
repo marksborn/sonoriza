@@ -54,3 +54,13 @@ approved rollout. Existing shadow modules must be reused rather than replaced.
 The historical display fix does not complete #512. Keep the issue open until
 the identity requirement and operational acceptance are satisfied. This audit
 contains no private account, playlist or generation data.
+
+## Last.fm Pro access failure (#574)
+
+Last.fm API error 33 is reported as `LASTFM_PRO_REQUIRED`. For a blocked
+KEEP_FILLED preflight, the manual response and destination history explain
+that Spotify was not changed and direct the user to check the key owner's Pro
+subscription. Push alerts for this failure are deduplicated per subscription
+in fixed six-hour UTC windows across scheduled and manual generation runs.
+After access is restored, a new manual attempt rechecks the provider; the
+factual cooldown remains fail-closed for real writes until coverage is complete.

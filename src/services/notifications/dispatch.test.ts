@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { deliverOperationalNotification, retryDuePushDeliveries, scheduleRunPayload } from "./dispatch";
+import { deliverOperationalNotification, lastFmProAlertEventKey, retryDuePushDeliveries, scheduleRunPayload } from "./dispatch";
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "./core";
 import type {
   DeliveryAttempt,
@@ -169,6 +169,38 @@ test("transient retry notifications do not claim definitive failure", () => {
   const final = scheduleRunPayload({ ...base, status: "FAILED", attempt: 3 });
   assert.match(final.title, /execução falhou/);
   assert.doesNotMatch(final.body, /Nova tentativa automática prevista/);
+});
+
+test("#574 scheduled Last.fm Pro failure uses a fixed safe recovery message", () => {
+  const payload = scheduleRunPayload({
+    name: "Carro", targetPlaylistId: "carro", status: "FAILED", attempt: 3,
+    targetDurationMs: null, actualDurationMs: null,
+    preservedCount: 0, removedCount: 0, addedCount: 0,
+    addedMusicCount: null, addedPodcastCount: null,
+    addedMusicDurationMs: null, addedPodcastDurationMs: null,
+    reason: "https://provider.invalid/?api_key=SECRET",
+    lastFmProRequired: true,
+    startedAt: new Date("2026-10-20T09:00:01Z"),
+    finishedAt: new Date("2026-10-20T09:00:03Z"),
+  });
+  assert.match(payload.body, /Last\.fm Pro necessário/);
+  assert.match(payload.body, /conta proprietária/);
+  assert.doesNotMatch(payload.body, /SECRET|provider\.invalid/);
+});
+
+test("#574 Pro alerts across runs are deduplicated per subscription within six hours", async () => {
+  const store = new MemoryStore();
+  let sends = 0;
+  const sender = async () => { sends += 1; };
+  const first = lastFmProAlertEventKey(new Date("2026-10-20T07:00:00Z"));
+  const sameWindow = lastFmProAlertEventKey(new Date("2026-10-20T11:59:59Z"));
+  const nextWindow = lastFmProAlertEventKey(new Date("2026-10-20T12:00:00Z"));
+  await deliverOperationalNotification({ ...event("ERROR"), eventKey: first }, { store, sender });
+  await deliverOperationalNotification({ ...event("ERROR"), eventKey: sameWindow }, { store, sender });
+  await deliverOperationalNotification({ ...event("ERROR"), eventKey: nextWindow }, { store, sender });
+  assert.equal(first, sameWindow);
+  assert.notEqual(first, nextWindow);
+  assert.equal(sends, 2);
 });
 
 test("same event is sent once per subscription", async () => {

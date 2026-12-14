@@ -9,6 +9,7 @@ import { TargetRunButton } from "@/components/TargetRunButton";
 import { UiIcon } from "@/components/UiIcon";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { LASTFM_PRO_REQUIRED } from "@/services/lastfm/errors";
 import {
   runSummaryMentionsTarget,
   summarizeGenerationRunDiagnostic,
@@ -56,7 +57,7 @@ export default async function GeneratedPlaylistPage({
 
   if (!target) notFound();
 
-  const [run, recentRuns, excludedTrackIds] = await Promise.all([
+  const [run, recentRuns, preflightFailures, excludedTrackIds] = await Promise.all([
     prisma.generationRun.findFirst({
       where: {
         userId: session.user.id,
@@ -75,8 +76,25 @@ export default async function GeneratedPlaylistPage({
       },
     }),
     loadRecentTargetRuns(session.user.id, target.id),
+    prisma.targetScheduleRun.findMany({
+      where: {
+        userId: session.user.id,
+        targetPlaylistId: target.id,
+        generationRunId: null,
+        status: "BLOCKED",
+        reason: LASTFM_PRO_REQUIRED,
+      },
+      orderBy: { startedAt: "desc" },
+      take: 8,
+      select: { id: true, startedAt: true },
+    }),
     loadExcludedSpotifyTrackIds(session.user.id),
   ]);
+
+  const recentEntries = [
+    ...recentRuns.map((value) => ({ kind: "run" as const, value })),
+    ...preflightFailures.map((value) => ({ kind: "preflight" as const, value })),
+  ].sort((a, b) => b.value.startedAt.getTime() - a.value.startedAt.getTime()).slice(0, 8);
 
   const items = run?.items ?? [];
   const musicCount = items.filter((item) => item.contentType === "MUSIC").length;
@@ -305,13 +323,25 @@ export default async function GeneratedPlaylistPage({
             </p>
           </div>
 
-          {recentRuns.length === 0 ? (
+          {recentEntries.length === 0 ? (
             <div className="px-5 py-8 text-center text-sm text-muted-inverse sm:px-6">
               Nenhuma execução real deste destino foi registrada ainda.
             </div>
           ) : (
             <div className="divide-y divide-line-dark/45">
-              {recentRuns.map((recentRun) => {
+              {recentEntries.map((entry) => {
+                if (entry.kind === "preflight") {
+                  return (
+                    <article key={`preflight-${entry.value.id}`} className="px-5 py-5 sm:px-6">
+                      <p className="text-sm font-bold text-amber-300">Agendamento bloqueado — acesso Last.fm Pro necessário</p>
+                      <p className="mt-2 font-black text-ink-inverse">{formatRunDate(entry.value.startedAt)}</p>
+                      <p className="mt-2 text-sm text-muted-inverse">
+                        Verifique a assinatura Pro da conta proprietária da chave Last.fm e tente novamente após a regularização. Nada foi alterado no Spotify.
+                      </p>
+                    </article>
+                  );
+                }
+                const recentRun = entry.value;
                 const schedule = recentRun.scheduleRuns[0] ?? null;
                 const displayStatus =
                   recentRun.status === "SUCCESS" && schedule?.status === "NOOP"

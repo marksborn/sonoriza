@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { throwIfLastFmProRequired } from "./errors";
+
 const LASTFM_API = "https://ws.audioscrobbler.com/2.0/";
 const DEFAULT_USER_AGENT = "Sonoriza/0.1 HISTORY-01 (github.com/marksborn/sonoriza)";
 export const LASTFM_RECENT_TRACKS_MAX_LIMIT = 200;
@@ -304,6 +306,7 @@ export class LastFmClient {
       throw new Error(`Last.fm returned invalid JSON (${response.status})`);
     }
 
+    throwIfLastFmProRequired(payload);
     if (!response.ok) {
       throw new Error(lastFmErrorMessage(payload, response.status));
     }

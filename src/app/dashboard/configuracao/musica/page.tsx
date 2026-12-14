@@ -7,6 +7,8 @@ import { UiIcon } from "@/components/UiIcon";
 import { auth, signIn } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { saveMusicPlaybackPolicyForUser } from "@/services/music-playback-policy";
+import { hasLastFmProRequired } from "@/services/factual-cooldown-status";
+import { LASTFM_PRO_REQUIRED } from "@/services/lastfm/errors";
 import {
   isSpotifyTrackId,
   listExcludedTracksForUser,
@@ -94,7 +96,7 @@ export default async function MusicRepeatConfigurationPage({
   if (!session?.user?.id) redirect("/");
   const params = await searchParams;
 
-  const [policy, spotifyAccount, trackedCount, excludedTracks] = await Promise.all([
+  const [policy, spotifyAccount, trackedCount, excludedTracks, latestRun, latestSchedule] = await Promise.all([
     prisma.musicPlaybackPolicy.findUnique({
       where: { userId: session.user.id },
     }),
@@ -104,7 +106,23 @@ export default async function MusicRepeatConfigurationPage({
     }),
     prisma.trackListeningState.count({ where: { userId: session.user.id } }),
     listExcludedTracksForUser(session.user.id),
+    prisma.generationRun.findFirst({
+      where: { userId: session.user.id },
+      orderBy: { startedAt: "desc" },
+      select: { summary: true, startedAt: true },
+    }),
+    prisma.targetScheduleRun.findFirst({
+      where: { userId: session.user.id },
+      orderBy: { startedAt: "desc" },
+      select: { startedAt: true, status: true, reason: true },
+    }),
   ]);
+
+  const latestScheduleIsNewer = latestSchedule &&
+    (!latestRun || latestSchedule.startedAt >= latestRun.startedAt);
+  const latestProWarning = latestScheduleIsNewer
+    ? latestSchedule.status === "BLOCKED" && latestSchedule.reason === LASTFM_PRO_REQUIRED
+    : hasLastFmProRequired(latestRun?.summary);
 
   const hasRecentlyPlayedScope = scopeIncludes(
     spotifyAccount?.scope,
@@ -150,6 +168,15 @@ export default async function MusicRepeatConfigurationPage({
           <div className="status-warning mt-6 flex items-center gap-2 rounded-2xl border px-4 py-3 text-sm font-bold">
             <UiIcon name="warning" size={17} />
             Informe um período inteiro maior que zero e escolha dias, meses ou anos.
+          </div>
+        ) : null}
+
+        {latestProWarning ? (
+          <div className="status-warning mt-6 rounded-2xl border p-4" role="status">
+            <p className="text-sm font-black">Última execução: acesso Last.fm Pro necessário</p>
+            <p className="mt-1 text-sm leading-6">
+              Verifique a assinatura Pro da conta proprietária da chave Last.fm e tente novamente após a regularização. Esta mensagem reflete a última execução, não uma verificação em tempo real.
+            </p>
           </div>
         ) : null}
 

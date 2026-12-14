@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import type { GeneratePlaylistsOptions } from "@/jobs/generate-playlists-incremental";
 import { prisma } from "@/lib/prisma";
 import { prepareKeepFilledTarget } from "@/services/keep-filled-maintenance";
+import { LASTFM_PRO_REQUIRED, LastFmProRequiredError } from "@/services/lastfm/errors";
 import { LEGACY_GLOBAL_SHARING_POLICY, resolveEffectiveSharingPolicy } from "@/services/playlist-planner/target-sharing-shadow";
 import type { TargetSharingReservationOwner } from "@/services/playlist-planner/target-sharing-runtime";
 import { SpotifyClient } from "@/services/spotify";
@@ -25,6 +26,22 @@ export type ManualKeepFilledPreflight =
       targetId: string;
       options: KeepFilledOptions;
     }>;
+
+export function manualKeepFilledPreparationError(error: unknown): {
+  error: string;
+  code: string;
+} {
+  if (error instanceof LastFmProRequiredError) {
+    return {
+      error: "Acesso Last.fm Pro necessário. Verifique a assinatura da conta proprietária da chave e tente novamente. Nada foi alterado no Spotify.",
+      code: LASTFM_PRO_REQUIRED,
+    };
+  }
+  return {
+    error: "Não foi possível confirmar o estado atual e preservar a playlist. Nada foi alterado no Spotify.",
+    code: "KEEP_FILLED_PREPARATION_FAILED",
+  };
+}
 
 /**
  * Individual manual/simulation path. The request never supplies snapshots,

@@ -1,3 +1,5 @@
+import { LASTFM_PRO_REQUIRED } from "@/services/lastfm/errors";
+
 export type FactualCooldownDisplay = Readonly<{
   state: "VERIFIED" | "OBSERVED" | "UNCONFIRMED" | "NOT_APPLIED" | "UNKNOWN";
   label: string;
@@ -7,6 +9,15 @@ export type FactualCooldownDisplay = Readonly<{
 function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown> : null;
+}
+
+/** Only the exact, versioned provider failure is allowed to drive user-facing text. */
+export function hasLastFmProRequired(summary: unknown): boolean {
+  const factual = record(record(summary)?.musicRepeatLastFmFactual);
+  return factual?.policyVersion === "music-repeat-lastfm-factual-v1" &&
+    factual.source === "LASTFM_SCROBBLE" &&
+    factual.status === "PROVIDER_UNAVAILABLE" &&
+    factual.failure === LASTFM_PRO_REQUIRED;
 }
 
 /** Historical presentation only. Never derives policy compliance from SUCCESS. */
@@ -27,6 +38,13 @@ export function factualCooldownDisplay(input: {
   if (["OFF", "USER_NOT_ALLOWLISTED", "POLICY_DISABLED"].includes(String(factual.status))) {
     return { state: "NOT_APPLIED", label: "Proteção não aplicada",
       description: "A regra factual do Last.fm não foi aplicada nesta execução." };
+  }
+  if (hasLastFmProRequired(summary)) {
+    return {
+      state: "UNCONFIRMED",
+      label: "Acesso Last.fm Pro necessário",
+      description: "Verifique a assinatura Pro da conta proprietária da chave Last.fm e tente novamente após a regularização. A proteção não foi confirmada nesta execução.",
+    };
   }
   if (input.simulation || summary?.simulate === true) {
     return { state: "OBSERVED", label: "Conferência em simulação",

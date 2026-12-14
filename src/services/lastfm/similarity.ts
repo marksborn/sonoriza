@@ -1,3 +1,5 @@
+import { isLastFmProRequiredPayload, LastFmProRequiredError } from "./errors";
+
 const LASTFM_API = "https://ws.audioscrobbler.com/2.0/";
 const DEFAULT_USER_AGENT = "Sonoriza/0.1 DISCOVERY-01 (github.com/marksborn/sonoriza)";
 
@@ -67,6 +69,8 @@ export class LastFmSimilarityClient {
   private readonly fetchImpl: typeof fetch;
   private readonly apiUrl: string;
   private readonly userAgent: string;
+  // Scope the circuit to this acquisition/client; a new client can recheck.
+  private proRequired = false;
 
   constructor(options: LastFmSimilarityClientOptions) {
     const apiKey = options.apiKey.trim();
@@ -148,6 +152,7 @@ export class LastFmSimilarityClient {
   }
 
   private async getJson<T>(params: Record<string, string>): Promise<T> {
+    if (this.proRequired) throw new LastFmProRequiredError();
     const url = new URL(this.apiUrl);
     for (const [key, value] of Object.entries({
       ...params,
@@ -172,6 +177,10 @@ export class LastFmSimilarityClient {
       throw new Error(`Last.fm returned invalid JSON (${response.status})`);
     }
 
+    if (isLastFmProRequiredPayload(payload)) {
+      this.proRequired = true;
+      throw new LastFmProRequiredError();
+    }
     if (!response.ok) {
       throw new Error(lastFmErrorMessage(payload, response.status));
     }
