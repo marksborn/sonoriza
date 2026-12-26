@@ -16,6 +16,10 @@ on:
       - "src/app/dashboard/configuracao/page.tsx"
       - "src/jobs/scheduled-generation.ts"
       - "src/jobs/calendar03-scheduled-generation.test.ts"
+      - "src/jobs/generate-playlists-incremental.ts"
+      - "src/jobs/calendar-event-prewrite.integration.test.ts"
+      - "src/services/calendar-event-regeneration.ts"
+      - "src/services/calendar-event-regeneration.test.ts"
       - "src/services/calendar-event-composition-policy.ts"
       - "src/services/calendar-event-composition-policy.test.ts"
       - "src/services/calendar-event-composition-policy.integration.test.ts"
@@ -53,6 +57,10 @@ on:
       - "src/app/dashboard/configuracao/page.tsx"
       - "src/jobs/scheduled-generation.ts"
       - "src/jobs/calendar03-scheduled-generation.test.ts"
+      - "src/jobs/generate-playlists-incremental.ts"
+      - "src/jobs/calendar-event-prewrite.integration.test.ts"
+      - "src/services/calendar-event-regeneration.ts"
+      - "src/services/calendar-event-regeneration.test.ts"
       - "src/services/calendar-event-composition-policy.ts"
       - "src/services/calendar-event-composition-policy.test.ts"
       - "src/services/calendar-event-composition-policy.integration.test.ts"
@@ -121,6 +129,7 @@ jobs:
           npx tsx --test
           src/jobs/calendar03-scheduled-generation.test.ts
           src/jobs/scheduled-generation.test.ts
+          src/services/calendar-event-regeneration.test.ts
           src/services/calendar-event-composition-policy.test.ts
           src/services/calendar-event-composition-policy.integration.test.ts
           src/services/calendar-event-composition-generation.integration.test.ts

@@ -44,7 +44,11 @@ import {
   type Podcast08CapturedContext,
 } from "@/services/playlist-planner/podcast-duration-simulation-shadow";
 import { calendarDurationPlanningBlocks } from "@/services/calendar-duration-strategy";
-import { narrowCalendarToEvent, type EventScope } from "@/services/calendar-event-regeneration";
+import {
+  checkEventScopesBeforeWrite,
+  narrowCalendarToEvent,
+  type EventScope,
+} from "@/services/calendar-event-regeneration";
 import {
   resolveTargetCalendarScope,
   targetCalendarScopesEqual,
@@ -2341,6 +2345,44 @@ export async function generatePlaylists(
           spotifyWrites: false,
         };
         log({ level: "ERROR", message: error, data: summary.podcastSnippetPrewrite });
+        await finalizeRun(run.id, "FAILED", logs, summary, error);
+        return { runId: run.id, status: "FAILED" };
+      }
+    }
+
+    // CALENDAR-05 (#553): last prewrite check. The event may have been cancelled
+    // or moved while this run was planning; its playlist must not be published.
+    const eventScopesToWrite = simulate
+      ? []
+      : plan.targets.flatMap((planned) => {
+          const scope = opts.eventScopeByTargetId?.[planned.targetPlaylistId];
+          return scope ? [{ targetId: planned.targetPlaylistId, scope }] : [];
+        });
+    if (eventScopesToWrite.length > 0) {
+      const eventCheck = await checkEventScopesBeforeWrite(eventScopesToWrite, (targetId) => {
+        const target = targets.find((entry) => entry.id === targetId)!;
+        return computeCalendarDuration(
+          userId,
+          calendarScopeByTargetId.get(targetId)?.calendarIds ?? [],
+          date,
+          { mode: target.calendarEventFilterMode, marker: target.calendarEventMarker },
+        );
+      });
+      summary.calendarEventPrewrite = {
+        ...eventCheck,
+        spotifyWrites: eventCheck.status === "PASSED",
+      };
+      if (eventCheck.status !== "PASSED") {
+        // A moved event has its own schedule key, so only an unreadable
+        // calendar is worth retrying in this slot.
+        if (eventCheck.status === "BLOCKED_CALENDAR_UNAVAILABLE") {
+          summary.retryableBeforeWrite = true;
+        }
+        const error =
+          eventCheck.status === "BLOCKED_EVENT_CHANGED"
+            ? "O evento foi cancelado ou alterado durante a geração. A playlist foi mantida sem alterações no Spotify."
+            : "Não foi possível conferir o evento no calendário antes de publicar. A playlist foi mantida sem alterações no Spotify.";
+        log({ level: "ERROR", message: error, data: summary.calendarEventPrewrite });
         await finalizeRun(run.id, "FAILED", logs, summary, error);
         return { runId: run.id, status: "FAILED" };
       }
