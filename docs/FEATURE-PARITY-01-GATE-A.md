@@ -56,7 +56,7 @@ Estado na `main` em 14/11. "Implantada" significa código em produção confirma
 | Capacidade | Issue / PRs | Controle por destino | Interruptor do operador | Estado |
 |---|---|---|---|---|
 | Sequência por evento (CALENDAR-04) | #532 | Composição por evento → `SEQUENCE_PER_EVENT` | `CALENDAR_04_PLANNER_MODE` | Concluída na #532 |
-| Regenerar a cada evento (CALENDAR-05) | #553 · #554 #555 | `regenerateOnEvent` + antecedência 5/15/30 min | `CALENDAR_05_EVENT_REGENERATION_MODE` (padrão OFF) | Código na `main`; ativação e aceite operacional pendentes |
+| Regenerar a cada evento (CALENDAR-05) | #553 · #554 #555 | `regenerateOnEvent` + antecedência 5/15/30 min | `CALENDAR_05_EVENT_REGENERATION_MODE` (padrão OFF) | Ativa em produção (lido em 28/12); aceite operacional pendente |
 | Podcast Snippet (episódios ≤ 5 min em posição de música) | #559 · #560 | Checkbox `allowPodcastSnippets` (padrão desmarcado) | `PODCAST_SNIPPET_MODE` (padrão OFF) | **Implantada em 14/11 (`6a0b41d`), desligada.** Toda geração registra `summary.podcastSnippet` para o levantamento de impacto antes da ativação |
 | "Não tocar mais" no planner | #319 · #558 | Global por usuário (preferência explícita) | — | Implantada; homologação parcial |
 | "Não tocar mais" na alimentação e na limpeza da inbox | #319 · #561 | Global por usuário; limpeza só em fontes `REMOVE_AFTER_PLAYED` | — | **Implantada em 14/11 (`868f3d5`).** Prévia da limpeza homologada no Android em 14/11; ingestão a homologar |
