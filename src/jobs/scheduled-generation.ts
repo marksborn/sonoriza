@@ -619,17 +619,28 @@ async function resolveDueEventSlot(
 ): Promise<{ slot: ReturnType<typeof dailyScheduleSlot>; eventScope: EventScope } | null> {
   const blocks = await loadEventRegenerationBlocks(userId, target, now, leadMinutes);
   const keys = blocks.map((block) => eventRegenerationScheduleKey(target.id, timeZone, block));
-  const finished = await prisma.targetScheduleRun.findMany({
-    where: { scheduleKey: { in: keys }, status: { in: [...TERMINAL_SCHEDULE_STATUSES] } },
-    select: { scheduleKey: true },
+  const slots = await prisma.targetScheduleRun.findMany({
+    where: { scheduleKey: { in: keys } },
+    select: { scheduleKey: true, status: true, attempt: true, startedAt: true },
   });
+  const published = slots.filter((row) => row.status === "SUCCESS" || row.status === "PARTIAL");
+  const unpublished = slots.filter(
+    (row) =>
+      row.status === "BLOCKED" ||
+      row.status === "NOOP" ||
+      (row.attempt >= MAX_SCHEDULE_ATTEMPTS &&
+        (row.status === "FAILED" ||
+          (row.status === "RUNNING" &&
+            now.getTime() - row.startedAt.getTime() >= RETRY_AFTER_MS))),
+  );
   const decision = decideEventRegeneration({
     blocks,
     now,
     leadMinutes,
     targetPlaylistId: target.id,
     timeZone,
-    finishedScheduleKeys: new Set(finished.map((row) => row.scheduleKey)),
+    finishedScheduleKeys: new Set(published.map((row) => row.scheduleKey)),
+    unpublishedScheduleKeys: new Set(unpublished.map((row) => row.scheduleKey)),
   });
   if (decision.action !== "GENERATE") return null;
   return {
@@ -687,20 +698,7 @@ export async function claimScheduleSlot(
     }
 
     const processRestartTakeover =
-      existing.status === "RUNNING" &&
-      currentAttempt?.status === "RUNNING" &&
-      attemptOwnedByPreviousProcess(currentAttempt.details) &&
-      // A linked real RUNNING GenerationRun may have died during an ambiguous
-      // Spotify write. Gate 3E does not retry that case early; it preserves the
-      // existing stale window until write reconciliation is implemented.
-      // #435 Gate 3G: the persisted checkpoints prove whether that write could
-      // have started; a run that died before PROVIDER_WRITE_START is taken
-      // over immediately.
-      (!currentAttempt.generationRun ||
-        currentAttempt.generationRun.simulation === true ||
-        providerWriteNeverStarted(
-          currentAttempt.generationRun.logs.map((log) => log.message),
-        ));
+      existing.status === "RUNNING" && attemptDiedBeforeWriting(currentAttempt);
 
     if (
       !processRestartTakeover &&
@@ -718,6 +716,8 @@ export async function claimScheduleSlot(
       : "STALE_TERMINALIZED";
 
     return prisma.$transaction(async (tx) => {
+      if (await targetHasOtherLiveSlot(tx, target.id, slot.scheduleKey, now)) return null;
+
       const claimed = await tx.targetScheduleRun.updateMany({
         where: {
           id: existing.id,
@@ -810,6 +810,8 @@ export async function claimScheduleSlot(
   }
 
   return prisma.$transaction(async (tx) => {
+    if (await targetHasOtherLiveSlot(tx, target.id, slot.scheduleKey, now)) return null;
+
     const created = await tx.targetScheduleRun.createMany({
       data: [
         {
@@ -890,10 +892,55 @@ function attemptOwnedByPreviousProcess(details: unknown): boolean {
   );
 }
 
+/**
+ * #435 Gate 3E/3G: the attempt belongs to a dead predecessor of this process
+ * and its checkpoints prove that no Spotify write could have started. A linked
+ * real RUNNING GenerationRun without that proof may have died during an
+ * ambiguous write, so it keeps the stale window.
+ */
+function attemptDiedBeforeWriting(attempt: CurrentAttemptForRecovery | null): boolean {
+  return (
+    attempt?.status === "RUNNING" &&
+    attemptOwnedByPreviousProcess(attempt.details) &&
+    (!attempt.generationRun ||
+      attempt.generationRun.simulation === true ||
+      providerWriteNeverStarted(attempt.generationRun.logs.map((log) => log.message)))
+  );
+}
+
+/**
+ * CALENDAR-05 (#553): a target can have several schedule keys on the same day
+ * (one per event, plus the daily slot), so the unique key alone does not stop a
+ * moved event or a mode switch from starting a second generation while the first
+ * is still running. The row lock serializes claims of the same target; the
+ * caller just skips this tick. Dead or stale runs do not hold the target.
+ */
+async function targetHasOtherLiveSlot(
+  tx: Prisma.TransactionClient,
+  targetPlaylistId: string,
+  scheduleKey: string,
+  now: Date,
+): Promise<boolean> {
+  await tx.$queryRaw`SELECT "id" FROM "TargetPlaylist" WHERE "id" = ${targetPlaylistId} FOR NO KEY UPDATE`;
+  const others = await tx.targetScheduleRun.findMany({
+    where: {
+      targetPlaylistId,
+      scheduleKey: { not: scheduleKey },
+      status: "RUNNING",
+      startedAt: { gt: new Date(now.getTime() - RETRY_AFTER_MS) },
+    },
+  });
+  for (const other of others) {
+    if (!attemptDiedBeforeWriting(await readCurrentAttemptForRecovery(other, tx))) return true;
+  }
+  return false;
+}
+
 async function readCurrentAttemptForRecovery(
   existing: TargetScheduleRun,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<CurrentAttemptForRecovery | null> {
-  return prisma.targetScheduleAttempt.findUnique({
+  return db.targetScheduleAttempt.findUnique({
     where: {
       targetScheduleRunId_attempt: {
         targetScheduleRunId: existing.id,

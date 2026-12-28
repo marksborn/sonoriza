@@ -59,7 +59,11 @@ test("#435 Gate 3E process restart has an explicit persisted scheduler lease", (
   );
   assert.match(
     source,
-    /processRestartTakeover[\s\S]*?attemptOwnedByPreviousProcess\(currentAttempt\.details\)[\s\S]*?!currentAttempt\.generationRun[\s\S]*?currentAttempt\.generationRun\.simulation === true/,
+    /const processRestartTakeover =\s*existing\.status === "RUNNING" && attemptDiedBeforeWriting\(currentAttempt\);/,
+  );
+  assert.match(
+    source,
+    /function attemptDiedBeforeWriting[\s\S]*?attemptOwnedByPreviousProcess\(attempt\.details\) &&[\s\S]*?!attempt\.generationRun \|\|[\s\S]*?attempt\.generationRun\.simulation === true/,
   );
   assert.match(
     source,

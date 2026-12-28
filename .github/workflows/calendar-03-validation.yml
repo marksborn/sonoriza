@@ -20,6 +20,7 @@ on:
       - "src/jobs/generate-playlists-incremental.test.ts"
       - "src/services/calendar-event-regeneration.ts"
       - "src/services/calendar-event-regeneration.test.ts"
+      - "src/services/calendar-event-scheduler.integration.test.ts"
       - "src/services/calendar-event-composition-policy.ts"
       - "src/services/calendar-event-composition-policy.test.ts"
       - "src/services/calendar-event-composition-policy.integration.test.ts"
@@ -61,6 +62,7 @@ on:
       - "src/jobs/generate-playlists-incremental.test.ts"
       - "src/services/calendar-event-regeneration.ts"
       - "src/services/calendar-event-regeneration.test.ts"
+      - "src/services/calendar-event-scheduler.integration.test.ts"
       - "src/services/calendar-event-composition-policy.ts"
       - "src/services/calendar-event-composition-policy.test.ts"
       - "src/services/calendar-event-composition-policy.integration.test.ts"
@@ -140,6 +142,8 @@ jobs:
           src/services/playlist-planner/calendar-sequence-per-event.test.ts
           src/services/playlist-planner/calendar-sequence-per-event-runtime.test.ts
           src/services/playlist-planner/planner.test.ts
+      - name: "CALENDAR-05 scheduler lifecycle (#553; own step: a tick walks every user)"
+        run: npx tsx --test src/services/calendar-event-scheduler.integration.test.ts
       - run: npm run test:incremental
       - name: "Manual KEEP_FILLED calendar and no-op contracts (#460)"
         run: npx tsx --test src/services/manual-keep-filled-calendar-scope.test.ts

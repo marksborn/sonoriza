@@ -2,6 +2,8 @@
 
 Gatilho, não composição: muda **quando** gerar e **qual evento** cobrir. O motor e as regras do destino são os mesmos.
 
+**Estado:** ativo em produção (`ACTIVE`, lido no servidor em 28/12/2026).
+
 ## Contrato
 - Opt-in por destino em *Composição por evento → Sequência por evento*, com antecedência de 5, 15 ou 30 min. Exige `SEQUENCE_PER_EVENT` e destino automático.
 - Interruptor do operador: `CALENDAR_05_EVENT_REGENERATION_MODE=ACTIVE`. Sem ele, a opção fica salva e o horário diário continua. Essa é também a reversão.
@@ -10,6 +12,9 @@ Gatilho, não composição: muda **quando** gerar e **qual evento** cobrir. O mo
 - Evento remarcado gera nova chave. Evento cancelado some da decisão. A geração revalida o evento ao ler o calendário e, se ele sumiu, não publica nem limpa a playlist, mesmo com "esvaziar playlist".
 - Sem evento à frente: nada acontece e a playlist é mantida.
 - Evento já publicado segura a playlist até terminar, mesmo que o seguinte entre na antecedência. Assim a troca não acontece durante um evento em uso. Consequência: em eventos colados, o seguinte é gerado depois que o anterior termina.
+- Evento encerrado sem publicar (bloqueado, sem alteração ou com as 3 tentativas esgotadas) não segura a playlist: o próximo evento segue a própria antecedência.
+- Uma geração agendada por vez em cada destino. Se o evento for remarcado ou o modo mudar durante uma geração, o outro gatilho espera o ciclo seguinte. Execução morta por reinício antes da escrita não segura o destino; as demais liberam após 30 min.
+- Ao voltar para o modo horário, se o horário do dia já passou e ainda não rodou, ele roda no próximo ciclo.
 - Em destinos KEEP_FILLED, cada evento **substitui** a playlist (caminho de rebuild), porque os itens do evento anterior não valem para o próximo. A geração não reutiliza a evidência de ordem da simulação aprovada, que cobre o dia inteiro.
 
 ## Limites

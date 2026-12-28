@@ -73,9 +73,10 @@ export type EventRegenerationDecision =
 
 /**
  * Deterministic: events in global chronology, one at a time. An event whose
- * run already finished holds the playlist until it ends, so a following event
- * never replaces content that is in use. No event means no action: the current
- * playlist is kept.
+ * run already published holds the playlist until it ends, so a following event
+ * never replaces content that is in use. An event that ended without publishing
+ * holds nothing and gives way to the next one. No event means no action: the
+ * current playlist is kept.
  */
 export function decideEventRegeneration(input: {
   blocks: readonly CalendarDurationBlock[];
@@ -84,11 +85,19 @@ export function decideEventRegeneration(input: {
   targetPlaylistId: string;
   timeZone: string;
   finishedScheduleKeys: ReadonlySet<string>;
+  /** Slots that will not run again and never published their event. */
+  unpublishedScheduleKeys?: ReadonlySet<string>;
 }): EventRegenerationDecision {
   const nowMs = input.now.getTime();
   const leadMs = input.leadMinutes * 60_000;
   const ordered = input.blocks
     .filter((block) => eventQualifiesForRegeneration(block) && block.endsAt.getTime() > nowMs)
+    .filter(
+      (block) =>
+        !input.unpublishedScheduleKeys?.has(
+          eventRegenerationScheduleKey(input.targetPlaylistId, input.timeZone, block),
+        ),
+    )
     .sort(
       (a, b) =>
         a.startsAt.getTime() - b.startsAt.getTime() ||

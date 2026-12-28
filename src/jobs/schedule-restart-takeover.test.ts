@@ -88,7 +88,7 @@ test("#435 Gate 3G restart takeover consults persisted checkpoints of the linked
 
   assert.match(
     source,
-    /const processRestartTakeover =[\s\S]*?attemptOwnedByPreviousProcess\(currentAttempt\.details\)[\s\S]*?!currentAttempt\.generationRun \|\|[\s\S]*?currentAttempt\.generationRun\.simulation === true \|\|[\s\S]*?providerWriteNeverStarted\(\s*currentAttempt\.generationRun\.logs\.map\(\(log\) => log\.message\),?\s*\)/,
+    /function attemptDiedBeforeWriting[\s\S]*?attemptOwnedByPreviousProcess\(attempt\.details\)[\s\S]*?!attempt\.generationRun \|\|[\s\S]*?attempt\.generationRun\.simulation === true \|\|[\s\S]*?providerWriteNeverStarted\(\s*attempt\.generationRun\.logs\.map\(\(log\) => log\.message\),?\s*\)/,
   );
   assert.match(
     source,
