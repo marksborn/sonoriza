@@ -4,6 +4,7 @@ import test from "node:test";
 
 import { normalizeCalendarEventCompositionPolicy } from "./calendar-event-composition-policy";
 import {
+  checkEventScopesBeforeWrite,
   decideEventRegeneration,
   eventRegenerationEnabled,
   eventRegenerationScheduleKey,
@@ -157,4 +158,30 @@ test("events under 10 minutes never get a generation of their own", () => {
   const decision = decide([short, A], "07:45");
   assert.equal(decision.action === "GENERATE" && decision.event.eventId, "a");
   assert.equal(decide([block("ten", "09:00", "09:10")], "08:50").action, "GENERATE");
+});
+
+test("prewrite check: only an unchanged event passes; a failed read blocks", async () => {
+  const calendar = (blocks: CalendarDurationBlock[]): CalendarDurationResult => ({
+    durationMs: 0,
+    maxEventDurationMs: 0,
+    matchedEvents: blocks.length,
+    timedEvents: blocks.length,
+    filterMode: "ALL",
+    marker: null,
+    blocks,
+  });
+  const scopes = [
+    { targetId: "carro", scope: { eventId: "a", startsAt: A.startsAt.toISOString(), endsAt: A.endsAt.toISOString() } },
+  ];
+  const check = (blocks: CalendarDurationBlock[]) =>
+    checkEventScopesBeforeWrite(scopes, async () => calendar(blocks));
+
+  assert.equal((await check([A, B])).status, "PASSED");
+  assert.equal((await check([B])).status, "BLOCKED_EVENT_CHANGED");
+  assert.equal((await check([block("a", "08:30", "09:10")])).status, "BLOCKED_EVENT_CHANGED");
+  assert.equal((await check([block("a", "08:00", "09:00")])).status, "BLOCKED_EVENT_CHANGED");
+  const failed = await checkEventScopesBeforeWrite(scopes, async () => {
+    throw new Error("secret-calendar-id");
+  });
+  assert.deepEqual(failed, { status: "BLOCKED_CALENDAR_UNAVAILABLE", targetIds: ["carro"] });
 });

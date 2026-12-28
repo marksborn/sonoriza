@@ -13,7 +13,9 @@ Gatilho, não composição: muda **quando** gerar e **qual evento** cobrir. O mo
 - Em destinos KEEP_FILLED, cada evento **substitui** a playlist (caminho de rebuild), porque os itens do evento anterior não valem para o próximo. A geração não reutiliza a evidência de ordem da simulação aprovada, que cobre o dia inteiro.
 
 ## Limites
-- A validade do evento é conferida no início da geração, não no instante da escrita. Uma mudança no calendário durante a geração só é tratada no próximo evento avaliado.
+- O evento é conferido no início da geração e de novo como última verificação antes da escrita (`summary.calendarEventPrewrite`). Uma mudança nos instantes entre essa conferência e a escrita ainda pode passar.
+  - Evento cancelado, remarcado ou que deixou de atender ao filtro (`BLOCKED_EVENT_CHANGED`): nada é publicado e a playlist fica como estava. O evento remarcado tem chave nova e é reavaliado no próximo tick. Se ele voltar exatamente ao horário original, não é gerado de novo.
+  - Calendário indisponível (`BLOCKED_CALENDAR_UNAVAILABLE`): nada é publicado e o agendador tenta de novo, dentro do limite de tentativas.
 - Sem debounce próprio: o intervalo de 5 min do agendador faz esse papel.
 - **Custo:** cada evento é uma geração completa no Spotify (dezenas de chamadas). Eventos com menos de 10 min são ignorados (`EVENT_REGENERATION_MIN_EVENT_MS`); avalie a cota antes de ligar.
 

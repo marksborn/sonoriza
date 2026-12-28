@@ -141,6 +141,36 @@ export function narrowCalendarToEvent(
   };
 }
 
+export type EventPrewriteCheck = Readonly<{
+  status: "PASSED" | "BLOCKED_EVENT_CHANGED" | "BLOCKED_CALENDAR_UNAVAILABLE";
+  targetIds: readonly string[];
+}>;
+
+/**
+ * Last check before a per-event publication: re-reads the calendar and requires
+ * the planned event to still exist unchanged (id, start, end, filter). A failed
+ * read is never taken as "unchanged". Provider errors are not returned because
+ * their text carries calendar identifiers.
+ */
+export async function checkEventScopesBeforeWrite(
+  scopes: ReadonlyArray<Readonly<{ targetId: string; scope: EventScope }>>,
+  readCalendar: (targetId: string) => Promise<CalendarDurationResult>,
+): Promise<EventPrewriteCheck> {
+  const changed: string[] = [];
+  for (const { targetId, scope } of scopes) {
+    let calendar: CalendarDurationResult;
+    try {
+      calendar = await readCalendar(targetId);
+    } catch {
+      return { status: "BLOCKED_CALENDAR_UNAVAILABLE", targetIds: [targetId] };
+    }
+    if (narrowCalendarToEvent(calendar, scope).matchedEvents === 0) changed.push(targetId);
+  }
+  return changed.length > 0
+    ? { status: "BLOCKED_EVENT_CHANGED", targetIds: changed }
+    : { status: "PASSED", targetIds: scopes.map((entry) => entry.targetId) };
+}
+
 export type EventRegenerationTarget = Readonly<{
   id: string;
   calendarMode: "LEGACY_GLOBAL" | "SELECTED" | "ALL_QUERYABLE";
