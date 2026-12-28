@@ -42,7 +42,8 @@ import {
   patchMusicSourceCacheAfterAppend,
 } from "./source-cache";
 import {
-  isSpotifyApiError,
+  canWaitOutRateLimit,
+isSpotifyApiError,
   spotifyApiErrorFromResponse,
   type SpotifyOperation,
 } from "./errors";
@@ -161,7 +162,7 @@ class MusicIngestionSpotifyApi {
       }
 
       const error = await spotifyApiErrorFromResponse(response, { method, operation });
-      if (error.kind === "RATE_LIMITED" && retries < MAX_RATE_LIMIT_RETRIES) {
+      if (error.kind === "RATE_LIMITED" && retries < MAX_RATE_LIMIT_RETRIES && canWaitOutRateLimit(error)) {
         retries += 1;
         const waitMs =
           Math.max(0, error.retryAfterSeconds ?? DEFAULT_RATE_LIMIT_WAIT_SECONDS) * 1000 +

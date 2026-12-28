@@ -8,7 +8,8 @@ import type {
 import type { Candidate } from "@/services/playlist-planner";
 
 import {
-  inferSpotifyOperation,
+  canWaitOutRateLimit,
+inferSpotifyOperation,
   SpotifyApiError,
   type SpotifyRequestMetrics,
   type SpotifySourceReadMetrics,
@@ -266,7 +267,7 @@ export class SpotifyIncrementalReader {
 
       if (error.kind === "RATE_LIMITED") {
         this.requestMetrics.rateLimitedCount += 1;
-        if (retries < MAX_RATE_LIMIT_RETRIES) {
+        if (retries < MAX_RATE_LIMIT_RETRIES && canWaitOutRateLimit(error)) {
           retries += 1;
           const waitMs =
             Math.max(

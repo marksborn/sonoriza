@@ -3,7 +3,7 @@ import type { MusicRepeatWindowUnit } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { Candidate } from "@/services/playlist-planner";
 
-import { SpotifyApiError } from "./errors";
+import { canWaitOutRateLimit, SpotifyApiError } from "./errors";
 import { spotifyRequestAttempt } from "./request";
 import {
   mapSpotifyRecentlyPlayedEvent,
@@ -476,7 +476,7 @@ async function spotifyGet<T>(accessToken: string, path: string): Promise<T> {
       error = requestError;
     }
 
-    if (error.kind === "RATE_LIMITED" && retries < MAX_RATE_LIMIT_RETRIES) {
+    if (error.kind === "RATE_LIMITED" && retries < MAX_RATE_LIMIT_RETRIES && canWaitOutRateLimit(error)) {
       retries += 1;
       const waitMs =
         Math.max(0, error.retryAfterSeconds ?? DEFAULT_RATE_LIMIT_WAIT_SECONDS) * 1000 +

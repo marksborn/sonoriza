@@ -14,6 +14,7 @@ Gatilho, não composição: muda **quando** gerar e **qual evento** cobrir. O mo
 - Evento já publicado segura a playlist até terminar, mesmo que o seguinte entre na antecedência. Assim a troca não acontece durante um evento em uso. Consequência: em eventos colados, o seguinte é gerado depois que o anterior termina.
 - Evento encerrado sem publicar (bloqueado, sem alteração ou com as 3 tentativas esgotadas) não segura a playlist: o próximo evento segue a própria antecedência.
 - Uma geração agendada por vez em cada destino. Se o evento for remarcado ou o modo mudar durante uma geração, o outro gatilho espera o ciclo seguinte. Execução morta por reinício antes da escrita não segura o destino; as demais liberam após 30 min.
+- Limite do Spotify (429): espera de até 60 s é absorvida na mesma geração. Acima disso, a tentativa termina, o evento não é repetido e o bloqueio gravado evita novas chamadas até o prazo do Spotify.
 - Ao voltar para o modo horário, se o horário do dia já passou e ainda não rodou, ele roda no próximo ciclo.
 - Em destinos KEEP_FILLED, cada evento **substitui** a playlist (caminho de rebuild), porque os itens do evento anterior não valem para o próximo. A geração não reutiliza a evidência de ordem da simulação aprovada, que cobre o dia inteiro.
 

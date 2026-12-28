@@ -11,7 +11,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { guardedSpotifyPlaylistWrite } from "@/services/audiobooks/guard-direct-spotify-write";
 
-import { spotifyApiErrorFromResponse } from "./errors";
+import { canWaitOutRateLimit, spotifyApiErrorFromResponse } from "./errors";
 import {
   spotifyTrackIdentityAliases,
   syncRecentlyPlayed,
@@ -887,7 +887,7 @@ async function spotifyRequest<T>(
       method,
       operation: method === "DELETE" ? "playlist-write" : "playlist-items",
     });
-    if (error.kind === "RATE_LIMITED" && retries < MAX_RATE_LIMIT_RETRIES) {
+    if (error.kind === "RATE_LIMITED" && retries < MAX_RATE_LIMIT_RETRIES && canWaitOutRateLimit(error)) {
       retries += 1;
       const waitMs =
         Math.max(

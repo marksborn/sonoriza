@@ -9,7 +9,8 @@ import { prismaAudiobookWriteFenceStore } from "@/services/audiobooks/write-admi
 import { audiobookPreservingPermitAllows } from "@/services/audiobooks/d13-preserving-writer";
 
 import {
-  inferSpotifyOperation,
+  canWaitOutRateLimit,
+inferSpotifyOperation,
   SpotifyApiError,
   type SpotifyRequestMetrics,
   type SpotifySourceReadMetrics,
@@ -285,7 +286,7 @@ export class SpotifyClient {
 
       if (error.kind === "RATE_LIMITED") {
         this.requestMetrics.rateLimitedCount += 1;
-        if (rateLimitRetries < MAX_RATE_LIMIT_RETRIES) {
+        if (rateLimitRetries < MAX_RATE_LIMIT_RETRIES && canWaitOutRateLimit(error)) {
           rateLimitRetries += 1;
           const waitMs =
             Math.max(
