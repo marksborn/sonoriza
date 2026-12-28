@@ -1,4 +1,4 @@
-import { spotifyApiErrorFromResponse } from "./errors";
+import { canWaitOutRateLimit, spotifyApiErrorFromResponse } from "./errors";
 import { getSpotifyAccessToken } from "./token";
 
 const API = "https://api.spotify.com/v1";
@@ -156,7 +156,7 @@ export class SpotifyAlbumQueuePreviewClient {
       });
       if (error.kind === "RATE_LIMITED") {
         this.metrics.rateLimitedCount += 1;
-        if (retries < MAX_RATE_LIMIT_RETRIES) {
+        if (retries < MAX_RATE_LIMIT_RETRIES && canWaitOutRateLimit(error)) {
           retries += 1;
           const waitMs =
             Math.max(0, error.retryAfterSeconds ?? DEFAULT_RATE_LIMIT_WAIT_SECONDS) * 1000;

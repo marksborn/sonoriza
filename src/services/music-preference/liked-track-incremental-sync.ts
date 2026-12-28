@@ -21,7 +21,7 @@ import {
   readPlayableMusicCandidate,
   type SpotifyMusicTrackLike,
 } from "@/services/spotify/music-availability";
-import { spotifyApiErrorFromResponse } from "@/services/spotify/errors";
+import { canWaitOutRateLimit, spotifyApiErrorFromResponse } from "@/services/spotify/errors";
 import { getSpotifyAccessToken } from "@/services/spotify/token";
 
 const API = "https://api.spotify.com/v1";
@@ -210,7 +210,7 @@ export async function readSpotifyLikedTrackIncremental(
       });
       if (error.kind === "RATE_LIMITED") {
         rateLimitedCount += 1;
-        if (pageRetries < MAX_RATE_LIMIT_RETRIES) {
+        if (pageRetries < MAX_RATE_LIMIT_RETRIES && canWaitOutRateLimit(error)) {
           pageRetries += 1;
           retries += 1;
           const waitMs =

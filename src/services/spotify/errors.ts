@@ -181,6 +181,18 @@ export function inferSpotifyOperation(
   return "spotify-api";
 }
 
+/**
+ * Longest Retry-After (seconds) worth sleeping through inside a request.
+ * Spotify can ask for hours; sleeping that long would hold the run open past the
+ * scheduler's stale window. Longer waits fail now, and the persisted
+ * ProviderBackoff keeps later calls away until the deadline.
+ */
+export const MAX_INLINE_RATE_LIMIT_WAIT_SECONDS = 60;
+
+export function canWaitOutRateLimit(error: { retryAfterSeconds: number | null }): boolean {
+  return (error.retryAfterSeconds ?? 0) <= MAX_INLINE_RATE_LIMIT_WAIT_SECONDS;
+}
+
 export function parseRetryAfterSeconds(
   value: string | null,
   nowMs = Date.now(),

@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { assessCalendar03GenerationConfiguration } from "@/services/calendar-event-composition-generation";
 import { eventRegenerationScheduleKey } from "@/services/calendar-event-regeneration";
 import { assessConfiguration } from "@/services/configuration-readiness";
+import { getActiveSpotifyBackoff } from "@/services/spotify/backoff";
 
 /**
  * CALENDAR-05 (#553) Gate 3: real scheduler ticks against PostgreSQL, with only
@@ -19,12 +20,16 @@ const DAY = new Date().toISOString().slice(0, 10);
 /** 13:00-20:00 UTC stays inside one local day in CI (UTC) and in production. */
 const at = (time: string) => new Date(`${DAY}T${time}:00.000Z`);
 
+const clearBackoff = () =>
+  prisma.$executeRawUnsafe(`DELETE FROM "ProviderBackoff" WHERE "provider" = 'spotify'`);
+
 type FakeEvent = { id: string; start: string; end: string };
 
 async function createWorld(
   t: TestContext,
   input: { events: FakeEvent[]; updatePolicy?: "KEEP_FILLED" | "REBUILD_DAILY"; dailyMinutes?: number },
 ) {
+  await clearBackoff();
   const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   const email = `event-scheduler-${suffix}@example.test`;
   const user = await prisma.user.create({ data: { email } });
@@ -90,6 +95,7 @@ async function createWorld(
     /** Lets a test answer one Spotify request differently. */
     onSpotify: null as null | ((method: string, url: URL) => Response | undefined),
     calendarReads: 0,
+    spotifyCalls: 0,
     writes: [] as string[],
     snapshot: 1,
   };
@@ -129,6 +135,7 @@ async function createWorld(
         })),
       });
     }
+    world.spotifyCalls += 1;
     const override = world.onSpotify?.(method, url);
     if (override) return override;
     if (method !== "GET") {
@@ -163,9 +170,7 @@ async function createWorld(
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    await prisma.$executeRawUnsafe(
-      `DELETE FROM "ProviderBackoff" WHERE "provider" = 'spotify'`,
-    );
+    await clearBackoff();
     await prisma.user.delete({ where: { id: user.id } });
   });
 
@@ -426,3 +431,42 @@ integrationTest("#553 switching modes keeps exactly one automatic trigger", asyn
     world.keyFor(B),
   ]);
 });
+
+const limited = (retryAfter: string) =>
+  new Response(JSON.stringify({ error: { status: 429, message: "Too many requests" } }), {
+    status: 429,
+    headers: { "Content-Type": "application/json", "Retry-After": retryAfter },
+  });
+
+integrationTest("#553 a brief 429 is absorbed within the same event generation", async (t) => {
+  const world = await createWorld(t, { events: [A] });
+  let rejected = 0;
+  world.onSpotify = (method) => (method === "GET" && rejected++ === 0 ? limited("1") : undefined);
+  assert.deepEqual(await world.tick("12:45"), ["SUCCESS"]);
+  assert.equal(world.publications(), 1);
+});
+
+for (const phase of ["PREFLIGHT", "SOURCES", "WRITE"] as const) {
+  integrationTest(`#553 a long 429 during ${phase} stops the event without repeating calls, and the next event recovers`, async (t) => {
+    const world = await createWorld(t, { events: [A, B] });
+    const hits = (method: string, url: URL) =>
+      phase === "WRITE"
+        ? method !== "GET"
+        : method === "GET" && (phase === "PREFLIGHT" || url.pathname.includes("source-"));
+    world.onSpotify = (method, url) =>
+      hits(method, url) ? limited("3600") : undefined;
+    assert.equal((await world.tick("12:45")).length, 1);
+    assert.equal(world.publications(), 0);
+    assert.equal((await getActiveSpotifyBackoff())?.reason, "RATE_LIMITED");
+    const calls = world.spotifyCalls;
+    for (const time of ["12:50", "12:55", "13:00"]) assert.deepEqual(await world.tick(time), []);
+    assert.equal(world.spotifyCalls, calls, "no further Spotify calls for this event");
+    const [slot] = await world.slots();
+    assert.equal(slot?.status, phase === "WRITE" ? "PARTIAL" : "BLOCKED");
+    assert.equal(slot?.attempts.length, 1);
+    world.onSpotify = null;
+    await clearBackoff();
+    assert.deepEqual(await world.tick("15:45"), ["SUCCESS"]);
+    assert.equal(world.publications(), 1);
+  });
+}

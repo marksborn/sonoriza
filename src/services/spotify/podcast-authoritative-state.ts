@@ -7,7 +7,7 @@ import {
   type PodcastListeningObservation,
   type PodcastListeningStateStore,
 } from "./podcast-listening-state";
-import { SpotifyApiError, spotifyApiErrorFromResponse } from "./errors";
+import { canWaitOutRateLimit, SpotifyApiError, spotifyApiErrorFromResponse } from "./errors";
 import { getSpotifyAccessToken } from "./token";
 
 const API = "https://api.spotify.com/v1";
@@ -276,7 +276,7 @@ async function getEpisodePlaybackState(
       operation: "episode-state",
     });
 
-    if (error.kind === "RATE_LIMITED" && retries < MAX_RATE_LIMIT_RETRIES) {
+    if (error.kind === "RATE_LIMITED" && retries < MAX_RATE_LIMIT_RETRIES && canWaitOutRateLimit(error)) {
       retries += 1;
       const waitMs =
         Math.max(
