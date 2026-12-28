@@ -9,7 +9,11 @@ Gatilho, não composição: muda **quando** gerar e **qual evento** cobrir. O mo
 - Interruptor do operador: `CALENDAR_05_EVENT_REGENERATION_MODE=ACTIVE`. Sem ele, a opção fica salva e o horário diário continua. Essa é também a reversão.
 - Com tudo ligado, o agendador avalia o calendário a cada 5 min e **não executa** o horário diário daquele destino. `dailyScheduleMinutes` fica salvo e volta a valer ao desligar.
 - Um evento por vez, em ordem cronológica. Cada evento vira um `TargetScheduleRun` com chave por impressão digital (destino, evento, início, fim, fuso), que herda dedupe, retentativa e recuperação após reinício.
-- Evento remarcado gera nova chave. Evento cancelado some da decisão. A geração revalida o evento ao ler o calendário e, se ele sumiu, não publica nem limpa a playlist, mesmo com "esvaziar playlist".
+- Evento remarcado gera nova chave e uma nova geração, exceto quando a última playlist publicada no destino foi feita para esse mesmo evento e só o horário mudou:
+  - início e fim mudaram até 15 min; ou
+  - o evento já começou e o início mudou até 2 h (trocar a playlist interromperia o uso).
+  - A comparação é sempre com o horário publicado (`details.calendarEvent`, com o id do evento só em hash), então mudanças pequenas não se acumulam. Publicações anteriores a essa regra não têm o registro e seguem a regra antiga.
+- Evento cancelado some da decisão. A geração revalida o evento ao ler o calendário e, se ele sumiu, não publica nem limpa a playlist, mesmo com "esvaziar playlist".
 - Sem evento à frente: nada acontece e a playlist é mantida.
 - Evento já publicado segura a playlist até terminar, mesmo que o seguinte entre na antecedência. Assim a troca não acontece durante um evento em uso. Consequência: em eventos colados, o seguinte é gerado depois que o anterior termina.
 - Evento encerrado sem publicar (bloqueado, sem alteração ou com as 3 tentativas esgotadas) não segura a playlist: o próximo evento segue a própria antecedência.

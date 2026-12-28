@@ -23,8 +23,12 @@ import {
   decideEventRegeneration,
   eventRegenerationEnabled,
   eventRegenerationScheduleKey,
-  loadEventRegenerationBlocks,
   type EventScope,
+  eventSlotRecord,
+  type EventSlotRecord,
+  loadEventRegenerationBlocks,
+  publishedEventStillServes,
+  readEventSlotRecord,
 } from "@/services/calendar-event-regeneration";
 import { findReusableSimulationMusicOrderEvidence } from "@/services/music-order-simulation";
 import {
@@ -194,7 +198,9 @@ export async function runScheduledGeneration(
           return null;
         });
         if (!due) continue;
-        const audit = await claimScheduleSlot(user.id, target, due.slot, now);
+        const audit = await claimScheduleSlot(
+          user.id, target, due.slot, now, eventSlotRecord(target.id, due.eventScope),
+        );
         if (!audit) continue;
         claimed.push({ target, audit, eventScope: due.eventScope });
         processed += 1;
@@ -633,14 +639,33 @@ async function resolveDueEventSlot(
           (row.status === "RUNNING" &&
             now.getTime() - row.startedAt.getTime() >= RETRY_AFTER_MS))),
   );
+  // A moved event has a new key. If the playlist now in place was made for this
+  // same event, it may still serve. A RUNNING slot is left to its own recovery.
+  const latestPublished = await prisma.targetScheduleRun.findFirst({
+    where: { targetPlaylistId: target.id, status: { in: ["SUCCESS", "PARTIAL"] } },
+    orderBy: [{ startedAt: "desc" }, { id: "desc" }],
+    select: { details: true },
+  });
+  const publishedEvent = readEventSlotRecord(latestPublished?.details);
+  const running = new Set(
+    slots.filter((row) => row.status === "RUNNING").map((row) => row.scheduleKey),
+  );
+  const stillServedKeys = blocks
+    .filter((event) =>
+      publishedEventStillServes({ published: publishedEvent, targetPlaylistId: target.id, event, now }),
+    )
+    .map((event) => eventRegenerationScheduleKey(target.id, timeZone, event))
+    .filter((key) => !running.has(key));
   const decision = decideEventRegeneration({
     blocks,
     now,
     leadMinutes,
     targetPlaylistId: target.id,
     timeZone,
-    finishedScheduleKeys: new Set(published.map((row) => row.scheduleKey)),
-    unpublishedScheduleKeys: new Set(unpublished.map((row) => row.scheduleKey)),
+    finishedScheduleKeys: new Set([...published.map((row) => row.scheduleKey), ...stillServedKeys]),
+    unpublishedScheduleKeys: new Set(
+      unpublished.map((row) => row.scheduleKey).filter((key) => !stillServedKeys.includes(key)),
+    ),
   });
   if (decision.action !== "GENERATE") return null;
   return {
@@ -658,6 +683,7 @@ export async function claimScheduleSlot(
   target: TargetPlaylist,
   slot: ReturnType<typeof dailyScheduleSlot>,
   now: Date,
+  calendarEvent?: EventSlotRecord,
 ): Promise<TargetScheduleRun | null> {
   const existing = await prisma.targetScheduleRun.findUnique({
     where: { scheduleKey: slot.scheduleKey },
@@ -824,6 +850,7 @@ export async function claimScheduleSlot(
           policy: target.updatePolicy,
           status: "RUNNING",
           startedAt: now,
+          ...(calendarEvent ? { details: { calendarEvent } } : {}),
         },
       ],
       skipDuplicates: true,
@@ -1245,6 +1272,15 @@ async function finishOne(
   data: Prisma.TargetScheduleRunUncheckedUpdateInput = {},
 ) {
   const completed = await prisma.$transaction(async (tx) => {
+    // The generation details replace the claim's; keep which event it was for.
+    const claimedFor = data.details === undefined
+      ? null
+      : readEventSlotRecord(
+          (await tx.targetScheduleRun.findUnique({
+            where: { id: audit.id },
+            select: { details: true },
+          }))?.details,
+        );
     const aggregate = await tx.targetScheduleRun.updateMany({
       where: {
         id: audit.id,
@@ -1256,6 +1292,9 @@ async function finishOne(
         reason,
         finishedAt,
         ...data,
+        ...(claimedFor
+          ? { details: { ...(data.details as Prisma.JsonObject), calendarEvent: claimedFor } }
+          : {}),
       },
     });
     if (aggregate.count !== 1) return false;

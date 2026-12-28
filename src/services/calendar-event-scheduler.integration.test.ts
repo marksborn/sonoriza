@@ -470,3 +470,64 @@ for (const phase of ["PREFLIGHT", "SOURCES", "WRITE"] as const) {
     assert.equal(world.publications(), 1);
   });
 }
+
+const moveTo = (start: string, end: string): FakeEvent => ({ id: "a", start, end });
+
+integrationTest("#553 a published event that only shifts a little keeps its playlist", async (t) => {
+  const world = await createWorld(t, { events: [A, B] });
+  assert.deepEqual(await world.tick("12:45"), ["SUCCESS"]);
+  world.events = [moveTo("13:10", "13:50"), B];
+  assert.deepEqual(await world.tick("12:55"), [], "10 minutes");
+  // 20 minutes from the published time, although only 10 from the last one.
+  world.events = [moveTo("13:20", "14:00"), B];
+  assert.deepEqual(await world.tick("13:05"), ["SUCCESS"], "small shifts do not add up");
+  world.events = [moveTo("13:25", "14:05"), B];
+  assert.deepEqual(await world.tick("13:10"), [], "compared with the new publication");
+  assert.deepEqual(await world.tick("15:45"), ["SUCCESS"], "the next event still generates");
+  assert.equal(world.publications(), 3);
+});
+
+integrationTest("#553 a started event never has its playlist replaced by a new time", async (t) => {
+  const world = await createWorld(t, { events: [A] });
+  assert.deepEqual(await world.tick("12:45"), ["SUCCESS"]);
+  world.events = [moveTo("13:34", "14:30")];
+  assert.deepEqual(await world.tick("13:35"), []);
+  assert.deepEqual(await world.tick("14:25"), []);
+  assert.equal(world.publications(), 1);
+});
+
+integrationTest("#553 real changes before the start still regenerate", async (t) => {
+  for (const [name, moved, time] of [
+    ["moved by more than 15 minutes", moveTo("14:00", "14:40"), "13:45"],
+    ["much longer at the same start", moveTo("13:00", "14:30"), "12:50"],
+  ] as const) {
+    await t.test(name, async (t) => {
+      const world = await createWorld(t, { events: [A] });
+      assert.deepEqual(await world.tick("12:45"), ["SUCCESS"]);
+      world.events = [moved];
+      assert.deepEqual(await world.tick(time), ["SUCCESS"]);
+      assert.equal(world.publications(), 2);
+    });
+  }
+});
+
+integrationTest("#553 a shifted event regenerates when another event took the playlist", async (t) => {
+  const between: FakeEvent = { id: "b", start: "13:00", end: "13:20" };
+  const world = await createWorld(t, { events: [A] });
+  assert.deepEqual(await world.tick("12:45"), ["SUCCESS"]);
+  world.events = [between, moveTo("13:30", "14:10")];
+  assert.deepEqual(await world.tick("12:50"), ["SUCCESS"], "B takes the playlist");
+  world.events = [moveTo("13:10", "13:50")];
+  assert.deepEqual(await world.tick("13:25"), ["SUCCESS"]);
+  assert.equal(world.publications(), 3);
+});
+
+integrationTest("#553 an event that was never published regenerates at its new time", async (t) => {
+  const world = await createWorld(t, { events: [A] });
+  world.onSpotify = (method) => (method === "GET" ? limited("3600") : undefined);
+  assert.equal((await world.tick("12:45")).length, 1);
+  world.onSpotify = null;
+  await clearBackoff();
+  world.events = [moveTo("13:05", "13:45")];
+  assert.deepEqual(await world.tick("12:50"), ["SUCCESS"]);
+});

@@ -65,6 +65,63 @@ export function eventRegenerationScheduleKey(
   return `${targetPlaylistId}${EVENT_REGENERATION_SCHEDULE_MARKER}${fingerprint}`;
 }
 
+/** What a slot was generated for; the event id is stored only as a hash. */
+export type EventSlotRecord = Readonly<{ ref: string; startsAt: string; endsAt: string }>;
+
+export function eventSlotRecord(targetPlaylistId: string, scope: EventScope): EventSlotRecord {
+  return {
+    ref: createHash("sha256")
+      .update(JSON.stringify([targetPlaylistId, scope.eventId]))
+      .digest("hex")
+      .slice(0, 32),
+    startsAt: scope.startsAt,
+    endsAt: scope.endsAt,
+  };
+}
+
+/** Reads the record back from TargetScheduleRun.details; null when absent. */
+export function readEventSlotRecord(details: unknown): EventSlotRecord | null {
+  const record = (details as { calendarEvent?: Partial<EventSlotRecord> } | null)?.calendarEvent;
+  if (
+    typeof record?.ref !== "string" ||
+    typeof record.startsAt !== "string" ||
+    typeof record.endsAt !== "string"
+  ) {
+    return null;
+  }
+  return { ref: record.ref, startsAt: record.startsAt, endsAt: record.endsAt };
+}
+
+export const EVENT_SMALL_SHIFT_MS = 15 * 60_000;
+/** Beyond this, a started event is no longer taken as the same use of the playlist. */
+export const EVENT_STARTED_SHIFT_LIMIT_MS = 2 * 60 * 60_000;
+
+/**
+ * True when the target's latest publication was made for this same event and only
+ * its time changed: by up to 15 minutes at both ends, or by up to 2 hours once
+ * the event has started, when replacing the playlist would interrupt its use.
+ * Always compared with the published time, so small shifts do not add up.
+ */
+export function publishedEventStillServes(input: {
+  published: EventSlotRecord | null;
+  targetPlaylistId: string;
+  event: Pick<CalendarDurationBlock, "eventId" | "startsAt" | "endsAt">;
+  now: Date;
+}): boolean {
+  const { published, event } = input;
+  if (!published) return false;
+  const current = eventSlotRecord(input.targetPlaylistId, {
+    eventId: event.eventId,
+    startsAt: event.startsAt.toISOString(),
+    endsAt: event.endsAt.toISOString(),
+  });
+  if (current.ref !== published.ref) return false;
+  const startShift = Math.abs(event.startsAt.getTime() - Date.parse(published.startsAt));
+  const endShift = Math.abs(event.endsAt.getTime() - Date.parse(published.endsAt));
+  if (startShift <= EVENT_SMALL_SHIFT_MS && endShift <= EVENT_SMALL_SHIFT_MS) return true;
+  return event.startsAt <= input.now && startShift <= EVENT_STARTED_SHIFT_LIMIT_MS;
+}
+
 export type EventRegenerationDecision =
   | Readonly<{ action: "GENERATE"; event: CalendarDurationBlock; scheduleKey: string; reason: "LEAD_TIME_REACHED" | "INSIDE_LEAD_TIME_OR_STARTED" }>
   | Readonly<{ action: "WAIT_LEAD_TIME"; event: CalendarDurationBlock; generateAt: Date }>
